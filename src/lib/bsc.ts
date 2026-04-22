@@ -19,18 +19,67 @@ export type TipVerification = {
   confirmations?: number;
 };
 
+const TTL_MS = 10 * 60 * 1000;
+const verifyCache = new Map<string, { at: number; result: TipVerification }>();
+const seenHashes = new Map<string, number>();
+
+export function markTipConsumed(txHash: string) {
+  seenHashes.set(txHash.toLowerCase(), Date.now());
+}
+export function isTipConsumed(txHash: string): boolean {
+  const at = seenHashes.get(txHash.toLowerCase());
+  if (!at) return false;
+  if (Date.now() - at > 24 * 60 * 60 * 1000) {
+    seenHashes.delete(txHash.toLowerCase());
+    return false;
+  }
+  return true;
+}
+
+async function fetchWithRetry(hash: Hex) {
+  const c = client();
+  const delays = [0, 800, 1600, 3200, 5000];
+  let lastErr: unknown = null;
+  for (const d of delays) {
+    if (d) await new Promise((r) => setTimeout(r, d));
+    try {
+      const [tx, receipt] = await Promise.all([
+        c.getTransaction({ hash }).catch(() => null),
+        c.getTransactionReceipt({ hash }).catch(() => null),
+      ]);
+      if (tx && receipt) return { tx, receipt };
+      lastErr = new Error("tx or receipt missing");
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+  throw lastErr ?? new Error("fetch failed");
+}
+
 export async function verifyBnbTip(
   txHash: string,
   expected: { to?: string; minBnb?: number; sender?: string },
 ): Promise<TipVerification> {
   if (!/^0x[0-9a-fA-F]{64}$/.test(txHash)) return { ok: false, reason: "invalid tx hash format" };
-  const c = client();
+  const key = txHash.toLowerCase();
+  const hit = verifyCache.get(key);
+  if (hit && Date.now() - hit.at < TTL_MS) return hit.result;
+
   const hash = txHash as Hex;
-  const [tx, receipt] = await Promise.all([
-    c.getTransaction({ hash }).catch(() => null),
-    c.getTransactionReceipt({ hash }).catch(() => null),
-  ]);
-  if (!tx || !receipt) return { ok: false, reason: "tx not found on BSC" };
+  let tx: Awaited<ReturnType<ReturnType<typeof client>["getTransaction"]>> | null = null;
+  let receipt: Awaited<ReturnType<ReturnType<typeof client>["getTransactionReceipt"]>> | null = null;
+  try {
+    const r = await fetchWithRetry(hash);
+    tx = r.tx;
+    receipt = r.receipt;
+  } catch {
+    /* fallthrough */
+  }
+  if (!tx || !receipt) {
+    const res: TipVerification = { ok: false, reason: "tx not found on BSC" };
+    verifyCache.set(key, { at: Date.now(), result: res });
+    return res;
+  }
   if (receipt.status !== "success") return { ok: false, reason: "tx reverted" };
 
   const valueBnb = Number(formatEther(tx.value));
@@ -47,7 +96,10 @@ export async function verifyBnbTip(
     return { ok: false, reason: `amount too low: ${valueBnb} < ${expected.minBnb}`, from, to, valueBnb };
   }
 
+  const c = client();
   const head = await c.getBlockNumber().catch(() => receipt.blockNumber);
   const confirmations = Number(head - receipt.blockNumber);
-  return { ok: true, from, to, valueBnb, blockNumber: receipt.blockNumber, confirmations };
+  const res: TipVerification = { ok: true, from, to, valueBnb, blockNumber: receipt.blockNumber, confirmations };
+  verifyCache.set(key, { at: Date.now(), result: res });
+  return res;
 }

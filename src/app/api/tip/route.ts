@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
 import { store } from "@/lib/store";
-import { verifyBnbTip } from "@/lib/bsc";
+import { verifyBnbTip, isTipConsumed, markTipConsumed } from "@/lib/bsc";
 import type { Tip } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -23,6 +23,10 @@ export async function POST(req: Request) {
     if (!sender) return NextResponse.json({ error: "sender required" }, { status: 400 });
     if (!Number.isFinite(amount) || amount <= 0) return NextResponse.json({ error: "amount must be > 0" }, { status: 400 });
     if (!message) return NextResponse.json({ error: "message required" }, { status: 400 });
+
+    if (txHash && isTipConsumed(txHash)) {
+      return NextResponse.json({ error: "duplicate_tx: this txHash already tipped" }, { status: 409 });
+    }
 
     let verified = false;
     let verification: Awaited<ReturnType<typeof verifyBnbTip>> | undefined;
@@ -51,6 +55,7 @@ export async function POST(req: Request) {
       shoutoutAt: undefined,
       verified,
     };
+    if (txHash && verified) markTipConsumed(txHash);
     store.addTip(tip);
     return NextResponse.json({ ...tip, verification });
   } catch (err) {

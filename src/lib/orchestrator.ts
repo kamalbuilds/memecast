@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { fetchHotFourMemeLaunches } from "./bitquery";
+import { recallRecentTopics, rememberSegment } from "./membase";
 import { chat } from "./openrouter";
 import { synthesize } from "./elevenlabs";
 import { getPersona } from "./persona";
@@ -26,6 +27,24 @@ function pendingTipTopics(): string[] {
   return topics;
 }
 
+function formatTokenLines(tokens: TokenTick[]): string {
+  return tokens.map((t, i) => `${i + 1}. $${t.symbol} bonding ${t.bondingCurvePct}%, ${t.buyers24h} buyers, age ${t.ageMinutes}m, vol $${Math.round(t.volumeUsd ?? 0).toLocaleString()}`).join("\n");
+}
+
+function formatAvoidRepeating(entries: Array<{ token: string; summary: string }>): string {
+  const list = entries.map((entry) => `${entry.token} - ${entry.summary}`).join("; ");
+  return `AVOID REPEATING: ${list || "(none)"}`;
+}
+
+async function rememberGeneratedSegment(tokens: TokenTick[], persona: PersonaId, transcript: string): Promise<void> {
+  await rememberSegment({
+    token: tokens[0]?.symbol ?? "market",
+    summary: transcript.slice(0, 120),
+    persona,
+    at: Date.now(),
+  });
+}
+
 async function runCycle() {
   try {
     const tokens: TokenTick[] = await fetchHotFourMemeLaunches(30).catch(() => store.tokens);
@@ -35,7 +54,8 @@ async function runCycle() {
     const persona = getPersona(personaId);
     const topics = pendingTipTopics();
     const top = (tokens.length ? tokens : store.tokens).slice(0, 6);
-    const userPrompt = `Live four.meme launches on BNB Chain (30m window):\n${top.map((t, i) => `${i + 1}. $${t.symbol} bonding ${t.bondingCurvePct}%, ${t.buyers24h} buyers, age ${t.ageMinutes}m, vol $${Math.round(t.volumeUsd ?? 0).toLocaleString()}`).join("\n") || "(market quiet)"}\n${topics.length ? `\nShoutouts to read:\n- ${topics.join("\n- ")}` : ""}\n\nOpen with MemeCast station ID, feature 2-3 tokens, read shoutouts, CTA to tip.`;
+    const recentTopics = await recallRecentTopics(8);
+    const userPrompt = `Live four.meme launches on BNB Chain (30m window):\n${formatTokenLines(top) || "(market quiet)"}\n${topics.length ? `\nShoutouts to read:\n- ${topics.join("\n- ")}` : ""}\n\n${formatAvoidRepeating(recentTopics)}\n\nOpen with MemeCast station ID, feature 2-3 tokens, read shoutouts, CTA to tip.`;
 
     const transcript = await chat({
       system: persona.system,
@@ -56,6 +76,7 @@ async function runCycle() {
       tokens: top,
     };
     store.addSegment(seg);
+    await rememberGeneratedSegment(top, personaId, transcript);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     console.error("[orchestrator] cycle failed:", msg);
@@ -83,12 +104,11 @@ export async function triggerSegment(personaId?: PersonaId): Promise<Segment> {
   const top = (tokens.length ? tokens : store.tokens).slice(0, 6);
   const shoutouts = store.drainShoutouts();
   const shoutLines = shoutouts.map((t) => `- ${t.sender}: "${t.message}" (${t.amount} ${t.token})`);
+  const recentTopics = await recallRecentTopics(8);
 
-  const userPrompt = `Live four.meme launches on BNB Chain (30m window):\n${top
-    .map((t, i) => `${i + 1}. $${t.symbol} bonding ${t.bondingCurvePct}%, ${t.buyers24h} buyers, age ${t.ageMinutes}m, vol $${Math.round(t.volumeUsd ?? 0).toLocaleString()}`)
-    .join("\n") || "(market quiet, hype the upcoming drops)"}\n${
+  const userPrompt = `Live four.meme launches on BNB Chain (30m window):\n${formatTokenLines(top) || "(market quiet, hype the upcoming drops)"}\n${
     shoutLines.length ? `\nListener shoutouts to read on-air:\n${shoutLines.join("\n")}` : ""
-  }\n\nOpen with the MemeCast station ID, feature 2-3 tokens with specific numbers, weave in every shoutout, tease next drop. Pure spoken text, 60-90 seconds.`;
+  }\n\n${formatAvoidRepeating(recentTopics)}\n\nOpen with the MemeCast station ID, feature 2-3 tokens with specific numbers, weave in every shoutout, tease next drop. Pure spoken text, 60-90 seconds.`;
 
   const transcript = await chat({
     system: persona.system,
@@ -109,5 +129,6 @@ export async function triggerSegment(personaId?: PersonaId): Promise<Segment> {
     tokens: top,
   };
   store.addSegment(seg);
+  await rememberGeneratedSegment(top, pid, transcript);
   return seg;
 }
