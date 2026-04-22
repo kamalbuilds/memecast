@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { store } from "@/lib/store";
+import { hasSigner, signerAddress } from "@/lib/signer";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -21,8 +22,11 @@ export async function GET() {
       elevenlabs: !!process.env.ELEVENLABS_API_KEY,
       tipRecipient: !!tipRecipient,
       bscRpc: !!process.env.MEMECAST_BSC_RPC,
+      bnbSigner: hasSigner(),
+      openrouterModel: process.env.OPENROUTER_MODEL ?? "google/gemini-2.5-flash",
     },
     tipRecipient,
+    signerAddress: signerAddress(),
     chainId,
     orchestrator: { running: !!g.__memecast_loop },
     stats: {

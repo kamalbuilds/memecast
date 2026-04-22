@@ -51,6 +51,27 @@ function client() {
   });
 }
 
+const DEFAULT_MODEL = "google/gemini-2.5-flash";
+const FALLBACK_MODELS = [
+  "google/gemini-2.5-flash",
+  "deepseek/deepseek-chat",
+  "meta-llama/llama-3.3-70b-instruct",
+];
+
+function modelChain(preferred?: string): string[] {
+  const envModel = envValue("OPENROUTER_MODEL");
+  const head = preferred ?? envModel ?? DEFAULT_MODEL;
+  const seen = new Set<string>();
+  const chain: string[] = [];
+  for (const m of [head, ...FALLBACK_MODELS]) {
+    if (!seen.has(m)) {
+      seen.add(m);
+      chain.push(m);
+    }
+  }
+  return chain;
+}
+
 export async function chat(opts: {
   system: string;
   user: string;
@@ -59,16 +80,26 @@ export async function chat(opts: {
   maxTokens?: number;
 }): Promise<string> {
   const c = client();
-  const res = await c.chat.completions.create({
-    model: opts.model ?? "anthropic/claude-sonnet-4.5",
-    temperature: opts.temperature ?? 0.9,
-    max_tokens: opts.maxTokens ?? 600,
-    messages: [
-      { role: "system", content: opts.system },
-      { role: "user", content: opts.user },
-    ],
-  });
-  const text = res.choices?.[0]?.message?.content;
-  if (!text) throw new Error("LLM provider returned empty completion");
-  return text.trim();
+  const chain = modelChain(opts.model);
+  let lastErr: unknown;
+  for (const model of chain) {
+    try {
+      const res = await c.chat.completions.create({
+        model,
+        temperature: opts.temperature ?? 0.9,
+        max_tokens: opts.maxTokens ?? 600,
+        messages: [
+          { role: "system", content: opts.system },
+          { role: "user", content: opts.user },
+        ],
+      });
+      const text = res.choices?.[0]?.message?.content;
+      if (!text) throw new Error("LLM provider returned empty completion");
+      return text.trim();
+    } catch (err) {
+      lastErr = err;
+      console.warn(`[llm] model ${model} failed, trying next`, (err as Error).message);
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error("LLM chain exhausted");
 }
