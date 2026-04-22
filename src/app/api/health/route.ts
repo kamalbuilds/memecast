@@ -9,17 +9,21 @@ export async function GET() {
   const now = Date.now();
   const lastSegmentAgeSec = store.lastSegmentAt ? Math.floor((now - store.lastSegmentAt) / 1000) : null;
   const lastScanAgeSec = store.lastScanAt ? Math.floor((now - store.lastScanAt) / 1000) : null;
+  const tipRecipient = process.env.MEMECAST_TIP_RECIPIENT ?? null;
+  const chainId = Number(process.env.MEMECAST_BSC_CHAIN_ID ?? 56);
 
   return NextResponse.json({
     ok: true,
     t: now,
     env: {
-      BITQUERY_TOKEN: !!process.env.BITQUERY_TOKEN,
-      OPENROUTER_API_KEY: !!process.env.OPENROUTER_API_KEY,
-      ELEVENLABS_API_KEY: !!process.env.ELEVENLABS_API_KEY,
-      MEMECAST_TIP_RECIPIENT: !!process.env.MEMECAST_TIP_RECIPIENT,
-      BSC_RPC_URL: !!process.env.BSC_RPC_URL,
+      bitquery: !!process.env.BITQUERY_TOKEN,
+      openrouter: !!process.env.OPENROUTER_API_KEY,
+      elevenlabs: !!process.env.ELEVENLABS_API_KEY,
+      tipRecipient: !!tipRecipient,
+      bscRpc: !!process.env.MEMECAST_BSC_RPC,
     },
+    tipRecipient,
+    chainId,
     orchestrator: { running: !!g.__memecast_loop },
     stats: {
       segments: store.segments.length,

@@ -13,6 +13,9 @@ export async function GET() {
       bitquery: !!process.env.BITQUERY_TOKEN,
       openrouter: !!process.env.OPENROUTER_API_KEY,
       elevenlabs: !!process.env.ELEVENLABS_API_KEY,
+      tipRecipient: !!process.env.MEMECAST_TIP_RECIPIENT,
     },
+    tipRecipient: process.env.MEMECAST_TIP_RECIPIENT ?? null,
+    chainId: Number(process.env.MEMECAST_BSC_CHAIN_ID ?? 56),
   });
 }
