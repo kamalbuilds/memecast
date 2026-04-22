@@ -11,6 +11,18 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 export const maxDuration = 120;
 
+const RATE_WINDOW_MS = 60_000;
+const g = globalThis as unknown as { __memecast_segment_last?: number };
+
+function rateLimit(): { ok: true } | { ok: false; retryAfter: number } {
+  const now = Date.now();
+  const last = g.__memecast_segment_last ?? 0;
+  const delta = now - last;
+  if (delta < RATE_WINDOW_MS) return { ok: false, retryAfter: Math.ceil((RATE_WINDOW_MS - delta) / 1000) };
+  g.__memecast_segment_last = now;
+  return { ok: true };
+}
+
 function buildUserPrompt(tokens: TokenTick[], topics: string[]): string {
   const top = tokens.slice(0, 6).map((t, i) =>
     `${i + 1}. $${t.symbol} (${t.name}) — bonding ${t.bondingCurvePct}%, ${t.buyers24h} buyers, age ${t.ageMinutes}m, vol $${Math.round(t.volumeUsd ?? 0).toLocaleString()}${t.priceUsd ? `, px $${t.priceUsd.toFixed(6)}` : ""}`
@@ -21,6 +33,13 @@ function buildUserPrompt(tokens: TokenTick[], topics: string[]): string {
 
 export async function POST(req: Request) {
   try {
+    const rl = rateLimit();
+    if (!rl.ok) {
+      return NextResponse.json(
+        { error: "rate_limited", retryAfter: rl.retryAfter },
+        { status: 429, headers: { "Retry-After": String(rl.retryAfter) } },
+      );
+    }
     const body = (await req.json().catch(() => ({}))) as { persona?: PersonaId; topics?: string[] };
     const personaId: PersonaId = body.persona ?? "degen";
     const topics = Array.isArray(body.topics) ? body.topics.filter((s) => typeof s === "string").slice(0, 5) : [];

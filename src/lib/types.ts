@@ -40,6 +40,7 @@ export interface Tip {
   message: string;
   txHash?: string;
   shoutoutAt?: number;
+  verified?: boolean;
 }
 
 export type FeedEvent =
