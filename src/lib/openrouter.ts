@@ -51,11 +51,13 @@ function client() {
   });
 }
 
-const DEFAULT_MODEL = "google/gemini-2.5-flash";
+const DEFAULT_MODEL = "deepseek/deepseek-chat-v3.1:free";
 const FALLBACK_MODELS = [
-  "google/gemini-2.5-flash",
-  "deepseek/deepseek-chat",
-  "meta-llama/llama-3.3-70b-instruct",
+  "deepseek/deepseek-chat-v3.1:free",
+  "meta-llama/llama-3.3-70b-instruct:free",
+  "qwen/qwen-2.5-72b-instruct:free",
+  "google/gemini-2.0-flash-exp:free",
+  "mistralai/mistral-small-3.1-24b-instruct:free",
 ];
 
 function modelChain(preferred?: string): string[] {

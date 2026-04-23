@@ -29,6 +29,7 @@ class Store {
   }
 
   addSegment(s: Segment) {
+    if (this.segments.some((x) => x.id === s.id)) return;
     this.segments.unshift(s);
     this.segments = this.segments.slice(0, 50);
     this.lastSegmentAt = Date.now();
@@ -36,6 +37,7 @@ class Store {
   }
 
   addTip(t: Tip) {
+    if (this.tips.some((x) => x.id === t.id)) return;
     this.tips.unshift(t);
     this.tips = this.tips.slice(0, 100);
     this.pendingShoutouts.push(t);

@@ -2,7 +2,7 @@ import { readdir, stat, unlink } from "node:fs/promises";
 import path from "node:path";
 
 const SEGMENTS_DIR = path.join(process.cwd(), "public", "segments");
-const MAX_AGE_MS = Number(process.env.MEMECAST_SEGMENT_TTL_MS ?? 30 * 60 * 1000);
+const MAX_AGE_MS = Number(process.env.MEMECAST_SEGMENT_TTL_MS ?? 6 * 60 * 60 * 1000);
 
 export async function pruneSegments(): Promise<{ removed: number; kept: number }> {
   let removed = 0;
